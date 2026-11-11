@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Film, Upload, Link, Volume2, VolumeX, ChevronDown, Check } from 'lucide-react';
 import { AudioDevice } from '../../types';
 import { getDeviceIcon } from '../../utils/getDeviceIcon';
+import { useWorkspaceCopy } from '../../i18n/workspace';
 import { useI18n } from '../../context/I18nContext';
 
 interface VideoSettingsProps {
@@ -34,6 +35,7 @@ const VideoSettingsComponent: React.FC<VideoSettingsProps> = ({
     handleVideoChange,
 }) => {
     const { t } = useI18n();
+    const copy = useWorkspaceCopy();
     const [isVideoDeviceDropdownOpen, setIsVideoDeviceDropdownOpen] = useState(false);
 
     useEffect(() => {
@@ -47,8 +49,8 @@ const VideoSettingsComponent: React.FC<VideoSettingsProps> = ({
     }, [videoDeviceDropdownRef]);
 
     return (
-        <div className="p-4 rounded-xl border border-dashed border-gray-700 bg-gray-800/30">
-            <h2 className="text-sm font-semibold text-gray-400 mb-3 flex items-center gap-2"><Film size={16} /> {t.sidebar.mainVideoSource}</h2>
+        <div className="source-panel">
+            <h2 className="section-title"><Film size={16} /> {t.sidebar.mainVideoSource}</h2>
             {videoFile ? (
                 <div className="flex items-center justify-between bg-gray-800 p-3 rounded-lg">
                     <span className="text-sm truncate max-w-[200px]">{videoFile.name}</span>
@@ -58,14 +60,14 @@ const VideoSettingsComponent: React.FC<VideoSettingsProps> = ({
                     </div>
                 </div>
             ) : (
-                <div className="flex gap-2">
-                    <button onClick={() => fileInputRef.current?.click()} className="flex-1 py-6 flex flex-col items-center justify-center text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors rounded-lg border-2 border-transparent hover:border-primary-500/30">
+                <div className="source-options">
+                    <button onClick={() => fileInputRef.current?.click()} className="source-option">
                         <Upload size={20} className="mb-1" />
-                        <span className="text-xs">{t.sidebar.selectFile}</span>
+                        <strong>{t.sidebar.selectFile}</strong><span>{copy.local}</span>
                     </button>
-                    <button onClick={onUrlLoaderOpen} className="flex-1 py-6 flex flex-col items-center justify-center text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors rounded-lg border-2 border-transparent hover:border-secondary-500/30">
+                    <button onClick={onUrlLoaderOpen} className="source-option">
                         <Link size={20} className="mb-1" />
-                        <span className="text-xs">{t.sidebar.loadUrl}</span>
+                        <strong>{t.sidebar.loadUrl}</strong><span>{copy.online}</span>
                     </button>
                 </div>
             )}
@@ -105,7 +107,7 @@ const VideoSettingsComponent: React.FC<VideoSettingsProps> = ({
             {videoFile && (
                 <div className="mt-3 pt-3 border-t border-gray-700/50">
                     <label className="text-xs font-medium text-gray-500 flex items-center gap-1 mb-2">
-                        🔊 {t.sidebar.videoAudioOutput || 'Video Audio Output'}
+                        <Volume2 size={14} /> {t.sidebar.videoAudioOutput || 'Video Audio Output'}
                     </label>
                     <div className="relative" ref={videoDeviceDropdownRef}>
                         <button
