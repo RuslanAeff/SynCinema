@@ -38,7 +38,7 @@ const SubtitleOverlayComponent: React.FC<SubtitleOverlayProps> = ({
     return (
         <div
             className="absolute left-0 right-0 text-center pointer-events-none px-4 z-30 transition-[bottom] duration-200"
-            style={{ bottom: liftForControls ? `calc(${position}% + 4.5rem)` : `${position}%` }}
+            style={{ bottom: liftForControls ? `calc(${position}% + var(--hud-lift, 4.5rem))` : `${position}%` }}
         >
             {cues
                 .filter(cue => currentTime >= (cue.startTime + offset) && currentTime <= (cue.endTime + offset))
