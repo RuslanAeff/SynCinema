@@ -7,7 +7,11 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { AlertTriangle, Volume2, VolumeX, Play, Pause, Maximize, Minimize, Youtube, ExternalLink, Check, Gauge } from 'lucide-react';
+import { AlertTriangle, Volume2, VolumeX, Play, Maximize, Minimize, Youtube, ExternalLink, Check, Gauge, X, ArrowDown } from 'lucide-react';
+import { HudButton, HudRange, PlayButton, SkipButton } from './PlayerHud';
+import { useTapGesture, useMediaQuery, FLOATING_HUD_QUERY } from '../hooks/usePlayerGestures';
+import { useWorkspaceCopy } from '../i18n/workspace';
+import { useI18n } from '../context/I18nContext';
 import { formatTime } from '../utils/formatTime';
 import {
     DetailBoost,
@@ -153,24 +157,52 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
     // How many times larger than its visible box the embed is laid out.
     const boostFactor = resolveBoostFactor(detailBoost, saveData);
 
+    const { t } = useI18n();
+    const hud = useWorkspaceCopy().hud;
+    // Controls float over the picture (and auto-hide) except on a narrow portrait
+    // screen, where they dock below the video instead of covering it.
+    const isWideViewport = useMediaQuery(FLOATING_HUD_QUERY);
+    const hudFloating = isFullscreen || isWideViewport;
+    const hudHidden = hudFloating && !showControls;
+
     // Auto-hide controls logic
     const handleUserActivity = useCallback(() => {
         setShowControls(true);
         if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
-        // Auto-hide after 3 seconds in fullscreen when playing
-        if (isFullscreen && isPlaying) {
+        // Auto-hide after 3 seconds of inactivity while playing
+        if (hudFloating && isPlaying) {
             controlsTimeoutRef.current = window.setTimeout(() => setShowControls(false), 3000);
         }
-    }, [isFullscreen, isPlaying]);
+    }, [hudFloating, isPlaying]);
 
     useEffect(() => {
-        if (isFullscreen && isPlaying) handleUserActivity();
+        if (hudFloating && isPlaying) handleUserActivity();
         else {
             setShowControls(true);
             if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
         }
         return () => { if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current); };
-    }, [isFullscreen, isPlaying, handleUserActivity]);
+    }, [hudFloating, isPlaying, handleUserActivity]);
+
+    const handleMouseLeave = useCallback(() => {
+        if (!isPlaying || !hudFloating) return;
+        if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
+        controlsTimeoutRef.current = window.setTimeout(() => setShowControls(false), 700);
+    }, [isPlaying, hudFloating]);
+
+    // One tap/click on the picture plays or pauses; a double tap hides or reveals the panel.
+    // The iframe ignores pointer events once ready, so taps land on our screen element.
+    const registerTap = useTapGesture<void>(
+        () => onPlayingChange(!isPlaying),
+        () => {
+            if (showControls) {
+                if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
+                setShowControls(false);
+            } else {
+                handleUserActivity();
+            }
+        },
+    );
 
     // Listen for fullscreen changes
     useEffect(() => {
@@ -445,22 +477,20 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
         { value: 'max', label: 'Maximum', hint: '4×' },
     ];
 
-    // The control bar forces a dark surface in fullscreen; the menu has to follow it.
-    const menuSurface = isFullscreen
-        ? 'bg-gray-900 border-gray-800'
-        : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700';
-    const menuRowHover = isFullscreen ? 'hover:bg-gray-800' : 'hover:bg-gray-100 dark:hover:bg-gray-800';
-    const menuText = isFullscreen ? 'text-gray-200' : 'text-gray-700 dark:text-gray-200';
-    const menuMuted = isFullscreen ? 'text-gray-400' : 'text-gray-500 dark:text-gray-400';
-    const menuDivider = isFullscreen ? 'border-gray-800' : 'border-gray-200 dark:border-gray-800';
+    // The transport is always dark glass over the picture, so its menu is too.
+    const menuSurface = 'hud-menu';
+    const menuRowHover = 'hover:bg-white/10';
+    const menuText = 'text-white/90';
+    const menuMuted = 'text-white/55';
+    const menuDivider = 'border-white/10';
 
     return (
         <div
             ref={fullscreenContainerRef}
-            className={`flex-1 flex flex-col bg-gray-100 dark:bg-black relative ${isFullscreen && !showControls ? 'cursor-none' : ''}`}
+            className={`cinema-player flex-1 min-h-0 flex flex-col bg-black relative ${hudFloating ? 'has-floating-hud' : ''} ${isFullscreen && !showControls ? 'cursor-none' : ''}`}
             data-tour="video-area"
             onMouseMove={handleUserActivity}
-            onClick={handleUserActivity}
+            onMouseLeave={handleMouseLeave}
         >
             {/* Warning Banner */}
             {showWarning && (
@@ -476,9 +506,10 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                         </div>
                         <button
                             onClick={() => setShowWarning(false)}
-                            className="text-yellow-400 hover:text-yellow-200 text-sm"
+                            className="text-yellow-400 hover:text-yellow-200"
+                            aria-label={t.common.close}
                         >
-                            ✕
+                            <X size={16} />
                         </button>
                     </div>
                 </div>
@@ -486,14 +517,18 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
 
             {/* YouTube Badge - Hide in fullscreen */}
             {!isFullscreen && (
-                <div className="absolute top-4 right-4 z-10 flex items-center gap-2 px-3 py-1.5 bg-red-600 rounded-lg shadow-lg">
+                <div className="absolute top-4 right-4 z-10 flex items-center gap-2 px-3 py-1.5 bg-black/70 border border-white/15 backdrop-blur-md rounded-lg">
                     <Youtube size={16} className="text-white" />
                     <span className="text-white text-xs font-medium">YouTube</span>
                 </div>
             )}
 
             {/* Video Container */}
-            <div ref={videoBoxRef} className="flex-1 relative overflow-hidden">
+            <div
+                ref={videoBoxRef}
+                className={`cinema-screen flex-1 min-h-0 relative overflow-hidden touch-manipulation ${isReady ? 'cursor-pointer' : ''}`}
+                onClick={() => { if (isReady) registerTap(); }}
+            >
                 {/* The API swaps the inner node out for its own iframe, so sizing lives on
                     the wrapper — a leftover 640x360 iframe would cap the quality ladder.
                     Above 1x the wrapper is laid out proportionally larger and scaled back
@@ -528,66 +563,69 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                     currentTime={localTime}
                     offset={subtitleOffset}
                     style={subtitleStyle}
-                    liftForControls={isFullscreen && showControls}
+                    liftForControls={hudFloating && showControls}
                 />
+
+                {isReady && !isPlaying && (
+                    <div className="hud-paused" aria-hidden="true">
+                        <span><Play size={34} fill="currentColor" strokeWidth={0} style={{ marginLeft: 4 }} /></span>
+                    </div>
+                )}
             </div>
 
-            {/* Custom Controls - Theme-aware */}
+            {hudFloating && <div className={`hud-scrim ${hudHidden ? 'is-hidden' : ''}`} aria-hidden="true" />}
+
+            {/* Transport — floating glass panel, docked below the picture on narrow portrait screens */}
             <div
-                className={`
-                    bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm border-t border-gray-200 dark:border-gray-800 p-4 transition-all duration-500 ease-in-out z-30
-                    ${isFullscreen
-                        ? `absolute bottom-0 left-0 right-0 !bg-gray-900/95 !border-gray-800 ${!showControls ? 'opacity-0 translate-y-full pointer-events-none' : 'opacity-100 translate-y-0'}`
-                        : ''
-                    }
-                `}
+                className={`player-hud ${hudFloating ? 'is-floating' : 'is-docked'} ${hudHidden ? 'is-hidden' : ''}`}
                 onMouseEnter={handleUserActivity}
+                onPointerDown={handleUserActivity}
+                aria-hidden={hudHidden || undefined}
             >
-                {/* Progress Bar */}
-                <div className="flex items-center gap-4 mb-4">
-                    <span className={`text-xs font-mono w-12 ${isFullscreen ? 'text-white/70' : 'text-gray-600 dark:text-gray-400'}`}>{formatTime(localTime)}</span>
-                    <div className="flex-1 relative group">
-                        <input
-                            type="range"
-                            min="0"
-                            max={duration || 100}
+                <div className="hud-timeline">
+                    <span className="hud-time">{formatTime(localTime)}</span>
+                    <div className="hud-track">
+                        <HudRange
+                            min={0}
+                            max={duration || 0}
+                            step="any"
                             value={localTime}
+                            label={hud.position}
                             onChange={(e) => handleSeek(parseFloat(e.target.value))}
-                            className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-red-500"
-                            style={{
-                                background: `linear-gradient(to right, #ef4444 0%, #ef4444 ${(localTime / (duration || 1)) * 100}%, ${isFullscreen ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.1)'} ${(localTime / (duration || 1)) * 100}%, ${isFullscreen ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.1)'} 100%)`
-                            }}
+                            className="hud-scrubber"
                         />
                     </div>
-                    <span className={`text-xs font-mono w-12 ${isFullscreen ? 'text-white/70' : 'text-gray-600 dark:text-gray-400'}`}>{formatTime(duration)}</span>
+                    <span className="hud-time is-end">{formatTime(duration)}</span>
                 </div>
 
-                {/* Controls */}
-                <div className="flex items-center justify-center">
-                    <div className="flex-1 flex justify-start" />
-
-                    <div className="flex items-center gap-6">
-                        <button
-                            onClick={() => handleSeek(Math.max(0, localTime - 10))}
-                            className={`p-2 text-sm font-medium transition-colors ${isFullscreen ? 'text-white/60 hover:text-white' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}`}
-                        >
-                            -10s
-                        </button>
-                        <button
-                            onClick={() => onPlayingChange(!isPlaying)}
-                            className="p-4 bg-red-600 text-white rounded-full hover:bg-red-500 transition-all hover:scale-105 shadow-lg shadow-red-600/30"
-                        >
-                            {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
-                        </button>
-                        <button
-                            onClick={() => handleSeek(Math.min(duration, localTime + 10))}
-                            className={`p-2 text-sm font-medium transition-colors ${isFullscreen ? 'text-white/60 hover:text-white' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}`}
-                        >
-                            +10s
-                        </button>
+                <div className="hud-row">
+                    <div className="hud-group">
+                        <div className="hud-volume">
+                            <HudButton label={isMuted ? hud.unmute : hud.mute} onClick={toggleMute}>
+                                {isMuted || volume === 0 ? <VolumeX size={20} strokeWidth={1.75} /> : <Volume2 size={20} strokeWidth={1.75} />}
+                            </HudButton>
+                            <HudRange
+                                min={0}
+                                max={100}
+                                value={isMuted ? 0 : volume}
+                                label={hud.volume}
+                                onChange={(e) => {
+                                    const val = parseInt(e.target.value);
+                                    setVolume(val);
+                                    if (val > 0) setIsMuted(false);
+                                }}
+                                className="hud-volume-range"
+                            />
+                        </div>
                     </div>
 
-                    <div className="flex-1 flex items-center justify-end gap-3">
+                    <div className="hud-group hud-group-center">
+                        <SkipButton direction="back" label={hud.back} onClick={() => handleSeek(Math.max(0, localTime - 10))} />
+                        <PlayButton isPlaying={isPlaying} label={isPlaying ? t.player.pause : t.player.play} onClick={() => onPlayingChange(!isPlaying)} />
+                        <SkipButton direction="forward" label={hud.forward} onClick={() => handleSeek(Math.min(duration, localTime + 10))} />
+                    </div>
+
+                    <div className="hud-group hud-group-end">
                         {/* Quality picker — the label is what YouTube actually serves,
                             the menu is what we ask it for. */}
                         <div className="relative" ref={qualityMenuRef}>
@@ -596,18 +634,20 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                                     syncQuality();
                                     setShowQualityMenu((open) => !open);
                                 }}
-                                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono border transition-colors ${isFullscreen ? 'bg-white/10 border-white/20 text-white/80 hover:bg-white/20' : 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}`}
-                                title="Video quality"
+                                className="hud-chip"
+                                title={hud.quality}
+                                aria-label={hud.quality}
+                                aria-expanded={showQualityMenu}
                             >
-                                <Gauge size={13} />
+                                <Gauge size={14} strokeWidth={1.75} />
                                 <span>{formatQuality(currentQuality)}</span>
                                 {isBelowBest && (
-                                    <span className="text-amber-500" title={`YouTube is serving below the available ${formatQuality(bestAvailable!)}`}>↓</span>
+                                    <span className="hud-chip-warn" title={`YouTube is serving below the available ${formatQuality(bestAvailable!)}`}><ArrowDown size={12} strokeWidth={2.25} aria-hidden="true" /></span>
                                 )}
                             </button>
 
                             {showQualityMenu && (
-                                <div className={`absolute bottom-full right-0 mb-2 w-64 rounded-lg border shadow-xl overflow-hidden z-40 ${menuSurface}`}>
+                                <div className={`absolute bottom-full right-0 mb-3 w-64 overflow-hidden z-40 ${menuSurface}`}>
                                     <div className={`px-3 py-2 text-[11px] uppercase tracking-wide border-b ${menuDivider} ${menuMuted}`}>
                                         Quality
                                     </div>
@@ -622,7 +662,7 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                                                 }}
                                                 className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-left transition-colors ${menuRowHover}`}
                                             >
-                                                <span className={preferredQuality === option.value ? 'text-red-500 font-medium' : menuText}>
+                                                <span className={preferredQuality === option.value ? 'hud-accent-text font-medium' : menuText}>
                                                     {option.label}
                                                 </span>
                                                 <span className="flex items-center gap-2">
@@ -631,7 +671,7 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                                                             needs a bigger player
                                                         </span>
                                                     )}
-                                                    {preferredQuality === option.value && <Check size={14} className="text-red-500" />}
+                                                    {preferredQuality === option.value && <Check size={14} className="hud-accent-text" />}
                                                 </span>
                                             </button>
                                         ))}
@@ -654,7 +694,7 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                                                 onClick={() => setDetailBoost(option.value)}
                                                 disabled={saveData && option.value !== 'off'}
                                                 className={`flex-1 rounded-md px-2 py-1.5 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${detailBoost === option.value
-                                                    ? 'bg-red-600 text-white'
+                                                    ? 'hud-accent-fill'
                                                     : `${menuText} ${menuRowHover}`
                                                     }`}
                                                 title={`Render the embed ${option.hint} larger, then scale it back`}
@@ -682,44 +722,18 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                             )}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            <button
-                                onClick={toggleMute}
-                                className={`p-1 rounded transition-colors ${isFullscreen ? 'text-white/60 hover:text-white' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}`}
-                                title={isMuted ? 'Unmute' : 'Mute'}
-                            >
-                                {isMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-                            </button>
-                            <input
-                                type="range"
-                                min="0"
-                                max="100"
-                                value={isMuted ? 0 : volume}
-                                onChange={(e) => {
-                                    const val = parseInt(e.target.value);
-                                    setVolume(val);
-                                    if (val > 0) setIsMuted(false);
-                                }}
-                                className={`w-20 h-2 rounded-lg appearance-none cursor-pointer accent-red-500 ${isFullscreen ? 'bg-white/20' : 'bg-gray-300 dark:bg-gray-600'}`}
-                                style={{
-                                    background: `linear-gradient(to right, #ef4444 0%, #ef4444 ${isMuted ? 0 : volume}%, ${isFullscreen ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)'} ${isMuted ? 0 : volume}%, ${isFullscreen ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.15)'} 100%)`
-                                }}
-                            />
-                        </div>
-                        <button
-                            onClick={toggleFullscreen}
-                            className={`p-2 transition-colors ${isFullscreen ? 'text-white/60 hover:text-white' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}`}
-                        >
-                            {isFullscreen ? <Minimize size={20} /> : <Maximize size={20} />}
-                        </button>
+                        <HudButton label={isFullscreen ? t.player.exitFullscreen : t.player.fullscreen} onClick={toggleFullscreen}>
+                            {isFullscreen ? <Minimize size={19} strokeWidth={1.75} /> : <Maximize size={19} strokeWidth={1.75} />}
+                        </HudButton>
                         <a
                             href={`https://www.youtube.com/watch?v=${videoId}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={`p-2 transition-colors ${isFullscreen ? 'text-white/60 hover:text-red-400' : 'text-gray-500 hover:text-red-500 dark:text-gray-400 dark:hover:text-red-400'}`}
-                            title="Open on YouTube"
+                            className="hud-btn hud-desktop-only"
+                            title={hud.openYouTube}
+                            aria-label={hud.openYouTube}
                         >
-                            <ExternalLink size={18} />
+                            <ExternalLink size={18} strokeWidth={1.75} />
                         </a>
                     </div>
                 </div>
