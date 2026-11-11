@@ -30,7 +30,7 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
 
     return (
         <div className="sidebar-project">
-            <div className="sidebar-title"><span>{copy.workspace}</span><span className="version-label">v2.0.1</span></div>
+            <div className="sidebar-title"><span>{copy.workspace}</span><span className="version-label">v3.0.0</span></div>
             <div className="project-actions">
                 <Button size="sm" variant="secondary" icon={<FolderOpen size={15} />} onClick={() => projectInputRef.current?.click()}>{t.sidebar.loadProject}</Button>
                 <Button size="sm" variant="secondary" icon={<Save size={15} />} onClick={onSaveProject}>{t.sidebar.saveProject}</Button>
