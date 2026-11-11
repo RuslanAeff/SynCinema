@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Bookmark, ChevronDown, Plus, X } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 
 interface MarkerSectionProps {
@@ -23,29 +23,14 @@ const MarkerSectionComponent: React.FC<MarkerSectionProps> = ({
     if (!videoFile) return null;
 
     return (
-        <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800/30 overflow-hidden">
-            {/* Collapsible Header */}
-            <button
-                onClick={() => setIsMarkersCollapsed(!isMarkersCollapsed)}
-                className="w-full p-4 flex items-center justify-between hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition-colors"
-            >
-                <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2">
-                    🔖 {t.sidebar.markers}
-                    <span className="text-xs font-normal text-gray-500 dark:text-gray-500">({markers.length})</span>
-                </h2>
-                <div className="flex items-center gap-2">
-                    <span
-                        onClick={(e) => { e.stopPropagation(); onAddMarker(); }}
-                        className="text-xs bg-primary-600 hover:bg-primary-700 text-white px-2 py-1 rounded transition-colors"
-                    >
-                        + Add
-                    </span>
-                    <ChevronDown
-                        size={16}
-                        className={`text-gray-500 dark:text-gray-400 transition-transform duration-300 ${isMarkersCollapsed ? '-rotate-90' : 'rotate-0'}`}
-                    />
-                </div>
-            </button>
+        <div className="marker-panel">
+            <div className="audio-section-header">
+                <button onClick={() => setIsMarkersCollapsed(!isMarkersCollapsed)} aria-expanded={!isMarkersCollapsed} className="audio-section-toggle">
+                    <Bookmark size={15} /><span>{t.sidebar.markers}</span><span className="audio-count">{markers.length}</span>
+                    <ChevronDown size={14} className={isMarkersCollapsed ? '-rotate-90' : ''} />
+                </button>
+                <button onClick={onAddMarker} className="icon-button" title={t.sidebar.addMarker} aria-label={t.sidebar.addMarker}><Plus size={16} /></button>
+            </div>
 
             {/* Collapsible Content */}
             <div
@@ -71,10 +56,11 @@ const MarkerSectionComponent: React.FC<MarkerSectionProps> = ({
                                             <span className="text-xs text-gray-300 truncate">{marker.label}</span>
                                         </button>
                                         <button
+                                            aria-label={`${t.common.delete}: ${marker.label}`}
                                             onClick={() => onDeleteMarker(marker.id)}
-                                            className="text-gray-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity text-xs"
+                                            className="text-gray-600 hover:text-red-400 opacity-60 hover:opacity-100 focus-visible:opacity-100 transition-opacity text-xs"
                                         >
-                                            ✕
+                                            <X size={14} />
                                         </button>
                                     </div>
                                 );
