@@ -6,7 +6,9 @@
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
-import React, { useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useState } from 'react';
+import { Film, Headphones, Captions, ArrowUpRight } from 'lucide-react';
+import { useWorkspaceCopy } from '../i18n/workspace';
 import { SidebarHeader } from './sidebar/SidebarHeader';
 import { VideoSettings } from './sidebar/VideoSettings';
 import { SubtitleSettings } from './sidebar/SubtitleSettings';
@@ -87,8 +89,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     hasSubtitles,
     masterVolume,
     onMasterVolumeChange,
-    theme,
-    onThemeToggle,
     videoVolume,
     videoMuted,
     onVideoVolumeChange,
@@ -99,15 +99,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onSeekToMarker,
     videoDeviceId,
     onVideoDeviceChange,
-    onHelpOpen,
     onUrlLoaderOpen,
     onAudioUrlLoad,
-    onStatisticsOpen,
     onSubtitleStudioOpen,
     onTrackEvent,
     onShareSync,
 }) => {
     const { t } = useI18n();
+    const copy = useWorkspaceCopy();
+    const [activeTab, setActiveTab] = useState<'media' | 'audio' | 'subtitles'>('media');
+    const tabs = [
+        { id: 'media' as const, label: copy.media, icon: Film },
+        { id: 'audio' as const, label: copy.audio, icon: Headphones },
+        { id: 'subtitles' as const, label: copy.subtitles, icon: Captions },
+    ];
     const fileInputRef = useRef<HTMLInputElement>(null);
     const audioInputRef = useRef<HTMLInputElement>(null);
     const projectInputRef = useRef<HTMLInputElement>(null);
@@ -133,12 +138,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }, [onSubtitleUpload]);
 
     return (
-        <div data-tour="sidebar" className="w-full lg:w-[450px] flex-shrink-0 bg-gray-50 dark:bg-gray-900 lg:border-r border-t lg:border-t-0 border-gray-200 dark:border-gray-800 flex flex-col h-auto lg:h-full z-10 shadow-2xl transition-colors duration-300">
+        <div data-tour="sidebar" className="studio-sidebar">
             <SidebarHeader
-                theme={theme}
-                onThemeToggle={onThemeToggle}
-                onHelpOpen={onHelpOpen}
-                onStatisticsOpen={onStatisticsOpen}
                 onSaveProject={onSaveProject}
                 onLoadProject={onLoadProject}
                 permissionsGranted={permissionsGranted}
@@ -146,9 +147,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 projectInputRef={projectInputRef}
             />
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                {/* Composite block for Video Settings + Subtitles */}
-                <div className="space-y-3 p-4 rounded-xl border border-dashed border-gray-700 bg-gray-800/30">
+            <div className="sidebar-tabs" role="tablist" aria-label={copy.workspace}>
+                {tabs.map(({ id, label, icon: Icon }, index) => (
+                    <button key={id} id={`tab-${id}`} role="tab" aria-selected={activeTab === id} aria-controls={`panel-${id}`} tabIndex={activeTab === id ? 0 : -1}
+                        onClick={() => setActiveTab(id)}
+                        onKeyDown={event => {
+                            const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+                            if (next >= 0) { event.preventDefault(); setActiveTab(tabs[next].id); document.getElementById(`tab-${tabs[next].id}`)?.focus(); }
+                        }}><Icon size={16} />{label}{id === 'audio' && audioTracks.length > 0 && <span>{audioTracks.length}</span>}</button>
+                ))}
+            </div>
+            <div className="sidebar-content">
+                <section role="tabpanel" id="panel-media" aria-labelledby="tab-media" hidden={activeTab !== 'media'}>
+                    <p className="panel-description">{copy.mediaHint}</p>
                     <VideoSettings
                         videoFile={videoFile}
                         audioDevices={audioDevices}
@@ -163,6 +174,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         videoDeviceDropdownRef={videoDeviceDropdownRef}
                         handleVideoChange={handleVideoChange}
                     />
+
+                <MarkerSection
+                    videoFile={videoFile}
+                    markers={markers}
+                    onAddMarker={onAddMarker}
+                    onDeleteMarker={onDeleteMarker}
+                    onSeekToMarker={onSeekToMarker}
+                />
+
+                    <button className="routing-card" onClick={() => setActiveTab('audio')}>
+                        <span className="routing-icon"><Headphones size={20} /></span>
+                        <strong>{t.sidebar.audioTracks}<ArrowUpRight size={16} /></strong>
+                        <span>{copy.routeHint}</span>
+                        <span className="routing-count">{audioTracks.length.toString().padStart(2, '0')}</span>
+                    </button>
+                </section>
+                <section role="tabpanel" id="panel-subtitles" aria-labelledby="tab-subtitles" hidden={activeTab !== 'subtitles'}>
+                    <p className="panel-description">{copy.subtitleHint}</p>
+                    <div className="subtitle-panel">
                     <SubtitleSettings
                         hasSubtitles={hasSubtitles}
                         subtitleOffset={subtitleOffset}
@@ -173,15 +203,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         handleSubtitleLoad={handleSubtitleLoad}
                         onGenerateSubtitles={onSubtitleStudioOpen}
                     />
-                </div>
-
-                <MarkerSection
-                    videoFile={videoFile}
-                    markers={markers}
-                    onAddMarker={onAddMarker}
-                    onDeleteMarker={onDeleteMarker}
-                    onSeekToMarker={onSeekToMarker}
-                />
+                    {!hasSubtitles && <div className="panel-empty"><Captions size={32} /><p>{copy.subtitleEmpty}</p></div>}
+                    </div>
+                </section>
+                <section role="tabpanel" id="panel-audio" aria-labelledby="tab-audio" hidden={activeTab !== 'audio'}>
+                    <p className="panel-description">{copy.audioHint}</p>
 
                 <AudioSection
                     audioTracks={audioTracks}
@@ -202,29 +228,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onMasterVolumeChange={onMasterVolumeChange}
                     />
                 </AudioSection>
+                </section>
             </div>
 
-            {/* Language Selector */}
-            <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-800/50">
-                <LanguageSelector compact />
-            </div>
-
-            {/* Designer Signature Footer */}
-            <div className="p-4 border-t border-gray-200 dark:border-gray-800/50 bg-gradient-to-r from-gray-100 dark:from-gray-900 to-gray-100/80 dark:to-gray-900/80">
-                <div className="flex items-center justify-center gap-2 opacity-70 hover:opacity-100 transition-opacity">
-                    <div className="h-px flex-1 bg-gradient-to-r from-transparent via-primary-500/30 to-transparent"></div>
-                    <div className="flex items-center gap-2 px-3">
-                        <span className="text-[10px] uppercase tracking-[0.2em] text-gray-500">{t.app.createdBy}</span>
-                        <span className="text-xs font-semibold bg-gradient-to-r from-primary-400 via-secondary-400 to-tertiary-400 bg-clip-text text-transparent">
-                            Ruslan Aliyev
-                        </span>
-                    </div>
-                    <div className="h-px flex-1 bg-gradient-to-r from-transparent via-primary-500/30 to-transparent"></div>
-                </div>
-                <div className="text-center mt-1">
-                    <span className="text-[9px] text-gray-600">© 2025-2026 • SynCinema v2.0.1</span>
-                </div>
-            </div>
+            <footer className="sidebar-footer">
+                <LanguageSelector />
+                <span>© 2026 <strong>Ruslan Aliyev</strong></span>
+            </footer>
         </div>
     );
 };
