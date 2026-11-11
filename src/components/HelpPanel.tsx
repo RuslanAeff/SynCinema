@@ -36,10 +36,12 @@ import {
     Cloud,
     ShieldCheck,
     Palette,
-    Bookmark
+    Bookmark,
+    Check
 } from 'lucide-react';
 import { Translations } from '../i18n';
 import { useI18n } from '../context/I18nContext';
+import { useWorkspaceCopy } from '../i18n/workspace';
 
 interface HelpPanelProps {
     isOpen: boolean;
@@ -359,6 +361,7 @@ const getHelpSections = (t: Translations): HelpSection[] => [
 
 export const HelpPanel: React.FC<HelpPanelProps> = ({ isOpen, onClose, accentTheme, onAccentThemeToggle }) => {
     const { t } = useI18n();
+    const accentCopy = useWorkspaceCopy().accent;
     const [selectedSection, setSelectedSection] = useState<string>('video-controls');
     const [isVisible, setIsVisible] = useState(false);
     const [showMobileMenu, setShowMobileMenu] = useState(false);
@@ -489,23 +492,26 @@ export const HelpPanel: React.FC<HelpPanelProps> = ({ isOpen, onClose, accentThe
                         ))}
                     </nav>
 
-                    {/* Footer with Theme Toggle */}
-                    <div className="p-4 border-t border-gray-200 dark:border-gray-800 flex flex-col gap-3">
-                        <button
-                            onClick={onAccentThemeToggle}
-                            className="w-full p-2.5 rounded-xl bg-gray-100 dark:bg-gray-800/50 hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors flex items-center justify-between group"
-                            title="Toggle Accent Theme"
-                        >
-                            <div className="flex items-center gap-3">
-                                <div className={`p-1.5 rounded-lg transition-colors ${accentTheme === 'green' ? 'bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400' : 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400'}`}>
-                                    <Palette size={16} />
-                                </div>
-                                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Theme</span>
-                            </div>
-                            <span className="text-xs font-semibold px-2 py-1 rounded bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-400 shadow-sm border border-gray-200 dark:border-gray-700 group-hover:border-primary-500/30 transition-colors">
-                                {accentTheme === 'green' ? 'Green' : 'Purple'}
-                            </span>
-                        </button>
+                    {/* Accent colour: named cards, each showing its swatch and selected state */}
+                    <div className="accent-picker" role="radiogroup" aria-label={accentCopy.title}>
+                        <p className="accent-picker-title"><Palette size={14} aria-hidden="true" />{accentCopy.title}</p>
+                        <div className="accent-picker-options">
+                            {(['green', 'purple'] as const).map(option => (
+                                <button
+                                    key={option}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={accentTheme === option}
+                                    className="accent-card"
+                                    data-accent={option}
+                                    onClick={() => { if (accentTheme !== option) onAccentThemeToggle(); }}
+                                >
+                                    <span className="accent-card-swatch" aria-hidden="true" />
+                                    <span className="accent-card-name">{accentCopy[option]}</span>
+                                    <span className="accent-card-check" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>
+                                </button>
+                            ))}
+                        </div>
                     </div>
                 </div>
 
