@@ -51,9 +51,9 @@ const tourSteps: TourStep[] = [
     },
     {
         id: 'audio-tracks',
-        target: '[data-tour="audio-tracks"]',
+        target: '#tab-audio',
         title: 'Audio Tracks',
-        description: 'Add multiple audio files and route each one to a different speaker or headphone.',
+        description: 'Open the Audio tab to add soundtracks and choose a different speaker or headphone for each listener.',
         position: 'right',
         // Ensure full panel is highlighted
         spotlightPadding: { top: 0, right: 0, bottom: 0, left: 0 }
@@ -110,7 +110,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({ onComplete, onSk
             if (!step.target) return true;
             if (!step.optional) return true;
             const element = document.querySelector(step.target);
-            return !!element;
+            return !!element && element.getClientRects().length > 0;
         });
         setActiveSteps(filteredSteps);
     }, []);
