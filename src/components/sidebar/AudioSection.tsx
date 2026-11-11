@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Upload, Link, ChevronDown } from 'lucide-react';
+import { Headphones, Upload, Link, ChevronDown } from 'lucide-react';
 import { AudioTrack, AudioDevice } from '../../types';
 import { useI18n } from '../../context/I18nContext';
 import { AudioTrackRow } from '../AudioTrackRow';
@@ -42,36 +42,14 @@ export const AudioSection: React.FC<AudioSectionProps> = ({
 
     return (
         <div data-tour="audio-tracks" className="rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800/20 overflow-hidden">
-            {/* Collapsible Header */}
-            <button
-                onClick={() => setIsAudioTracksCollapsed(!isAudioTracksCollapsed)}
-                className="w-full p-4 flex items-center justify-between hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition-colors border-b border-gray-300 dark:border-gray-800"
-            >
-                <h2 className="text-sm font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider flex items-center gap-2">
-                    🎵 {t.sidebar.audioTracks}
-                    <span className="text-xs font-normal text-gray-500 dark:text-gray-500">({audioTracks.length})</span>
-                </h2>
-                <div className="flex items-center gap-1.5">
-                    <span
-                        onClick={(e) => { e.stopPropagation(); audioInputRef.current?.click(); }}
-                        className="text-xs bg-primary-500 hover:bg-primary-600 dark:bg-primary-600 dark:hover:bg-primary-700 text-white px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 shadow-sm cursor-pointer border border-primary-600 dark:border-transparent"
-                        title={t.sidebar.addFromFile}
-                    >
-                        <Upload size={12} />
-                    </span>
-                    <span
-                        onClick={(e) => { e.stopPropagation(); setShowAudioUrlInput(!showAudioUrlInput); setIsAudioTracksCollapsed(false); }}
-                        className="text-xs bg-secondary-500 hover:bg-secondary-600 dark:bg-secondary-600 dark:hover:bg-secondary-700 text-white px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 shadow-sm cursor-pointer border border-secondary-600 dark:border-transparent"
-                        title={t.sidebar.addFromUrl}
-                    >
-                        <Link size={12} />
-                    </span>
-                    <ChevronDown
-                        size={16}
-                        className={`text-gray-500 dark:text-gray-400 transition-transform duration-300 ${isAudioTracksCollapsed ? '-rotate-90' : 'rotate-0'}`}
-                    />
-                </div>
-            </button>
+            <div className="audio-section-header">
+                <button onClick={() => setIsAudioTracksCollapsed(!isAudioTracksCollapsed)} aria-expanded={!isAudioTracksCollapsed} className="audio-section-toggle">
+                    <Headphones size={16} /><span>{t.sidebar.audioTracks}</span><span className="audio-count">{audioTracks.length}</span>
+                    <ChevronDown size={14} className={isAudioTracksCollapsed ? '-rotate-90' : ''} />
+                </button>
+                <button className="icon-button" onClick={() => audioInputRef.current?.click()} title={t.sidebar.addFromFile} aria-label={t.sidebar.addFromFile}><Upload size={15} /></button>
+                <button className="icon-button" onClick={() => { setShowAudioUrlInput(!showAudioUrlInput); setIsAudioTracksCollapsed(false); }} title={t.sidebar.addFromUrl} aria-label={t.sidebar.addFromUrl} aria-expanded={showAudioUrlInput}><Link size={15} /></button>
+            </div>
             <input type="file" accept="audio/*" multiple className="hidden" ref={audioInputRef} onChange={handleAudioChange} />
 
             {/* Collapsible Content */}
@@ -127,7 +105,7 @@ export const AudioSection: React.FC<AudioSectionProps> = ({
 
                 <div className="space-y-4 px-3 pb-4">
                     {audioTracks.length === 0 ? (
-                        <div className="text-center py-6 text-gray-600"><p>{t.sidebar.noAudioTracks}</p></div>
+                        <div className="audio-empty"><p>{t.sidebar.noAudioTracks}</p></div>
                     ) : (
                         audioTracks.map(track => (
                             <AudioTrackRow
