@@ -26,7 +26,7 @@ export const WelcomeScreen: React.FC<{ onComplete: () => void }> = ({ onComplete
                     {features.map(({ Icon, title, desc }) => <div key={title}><Icon size={20} /><h3>{title}</h3><p>{desc}</p></div>)}
                 </div>
                 <button ref={startRef} className="studio-button studio-button-primary" onClick={onComplete}>{t.welcome.getStarted}<ArrowRight size={17} /></button>
-                <p className="welcome-credit">v2.0.1 <span>·</span> Ruslan Aliyev</p>
+                <p className="welcome-credit">v3.0.0 <span>·</span> Ruslan Aliyev</p>
             </section>
         </div>
     );
