@@ -7,14 +7,19 @@
  */
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { Play, Pause, RotateCcw, Film, Maximize, Minimize, Volume2, Expand, Shrink, PictureInPicture2, Sun } from 'lucide-react';
+import { Play, RotateCcw, Film, Maximize, Minimize, Volume2, VolumeX, Expand, Shrink, PictureInPicture2, Sun } from 'lucide-react';
 import { formatTime } from '../utils/formatTime';
-import { Translations } from '../i18n';
 import { useI18n } from '../context/I18nContext';
 import { SubtitleStyle } from '../types';
 import { SubtitleOverlay } from './SubtitleOverlay';
+import { EmptyStage } from './EmptyStage';
+import { HudButton, HudRange, PlayButton, SkipButton } from './PlayerHud';
+import { useTapGesture, useMediaQuery, FLOATING_HUD_QUERY } from '../hooks/usePlayerGestures';
+import { useWorkspaceCopy } from '../i18n/workspace';
 
 interface VideoPlayerProps {
+    onVideoUpload: (file: File) => void;
+    onUrlLoaderOpen: () => void;
     videoFile: File | null;
     videoObjectUrl: string | null;
     isPlaying: boolean;
@@ -40,6 +45,8 @@ interface VideoPlayerProps {
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     videoFile,
+    onVideoUpload,
+    onUrlLoaderOpen,
     videoObjectUrl,
     isPlaying,
     currentTime,
@@ -61,6 +68,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     onTrackWatchTime,
 }) => {
     const { t } = useI18n();
+    const hud = useWorkspaceCopy().hud;
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [showControls, setShowControls] = useState(true);
     // Video scaling: 'contain' keeps full frame (letterbox), 'cover' fills the screen (crops edges).
@@ -83,15 +91,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // Immersive = real fullscreen, or a touch device held in landscape.
     // In this mode controls overlay the video (so it fills the screen) and swipe gestures are active.
     const isImmersive = isFullscreen || (isTouchDevice && isLandscape);
+    // Controls float over the picture (and auto-hide) everywhere except a narrow
+    // portrait window, where they dock below the video so they never cover it.
+    const isWideViewport = useMediaQuery(FLOATING_HUD_QUERY);
+    const hudFloating = isImmersive || isWideViewport;
 
     // Touch gesture tracking (double-tap seek, vertical-swipe brightness/volume, single-tap controls)
     const touchStateRef = useRef({ startX: 0, startY: 0, startTime: 0, startVolume: 1, startBrightness: 1, side: 'right' as 'left' | 'right', isVerticalSwipe: false, moved: false });
-    const lastTapRef = useRef<{ time: number; x: number }>({ time: 0, x: 0 });
     const lastTouchEndRef = useRef<number>(0);
     // Volume reached during a swipe, applied straight to the element for frame-accurate
     // feedback and committed to shared state once the gesture ends.
     const pendingVolumeRef = useRef<number | null>(null);
-    const singleTapTimeoutRef = useRef<number | null>(null);
     const syncChannelRef = useRef<BroadcastChannel | null>(null);
     const sessionTokenRef = useRef<string>('');
 
@@ -262,10 +272,27 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
         // Only auto-hide while actually playing — keep controls reachable when paused.
         // 5s of no interaction → slide the panel away (stable, consistent everywhere).
-        if (isPlaying) {
-            controlsTimeoutRef.current = window.setTimeout(() => setShowControls(false), 5000);
+        if (isPlaying && hudFloating) {
+            controlsTimeoutRef.current = window.setTimeout(() => setShowControls(false), 3000);
         }
-    }, [isPlaying]);
+    }, [isPlaying, hudFloating]);
+
+    // Leaving the player while it plays tucks the controls away sooner.
+    const handleMouseLeave = useCallback(() => {
+        if (!isPlaying || !hudFloating) return;
+        if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
+        controlsTimeoutRef.current = window.setTimeout(() => setShowControls(false), 700);
+    }, [isPlaying, hudFloating]);
+
+    // Double tap / double click: dismiss the control panel, or bring it back.
+    const toggleControlsPanel = useCallback(() => {
+        if (showControls) {
+            if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
+            setShowControls(false);
+        } else {
+            handleUserActivity();
+        }
+    }, [showControls, handleUserActivity]);
 
     // Desktop mouse movement reveals the controls; ignore the synthetic mousemove a touch
     // tap emits right after touchend, otherwise it fights the single-tap show/hide toggle.
@@ -359,7 +386,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // Clean up gesture timers on unmount (VideoPlayer unmounts when switching to YouTube)
     useEffect(() => {
         return () => {
-            if (singleTapTimeoutRef.current) window.clearTimeout(singleTapTimeoutRef.current);
             if (gestureHintTimeoutRef.current) window.clearTimeout(gestureHintTimeoutRef.current);
             if (previewSeekTimeoutRef.current) window.clearTimeout(previewSeekTimeoutRef.current);
         };
@@ -371,6 +397,37 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         if (gestureHintTimeoutRef.current) window.clearTimeout(gestureHintTimeoutRef.current);
         gestureHintTimeoutRef.current = window.setTimeout(() => setGestureHint(null), 700);
     }, []);
+
+    // ─── Tap gestures ──────────────────────────────────────────────────────
+    // One tap or click anywhere on the picture plays/pauses. A double tap hides or
+    // reveals the control panel; on touch, the outer thirds seek ±10s instead.
+    const registerTap = useTapGesture<{ x: number; touch: boolean }>(
+        () => {
+            togglePlay();
+            onTrackEvent?.('playPauseCount');
+        },
+        ({ x, touch }) => {
+            const video = videoRef.current;
+            if (touch && isImmersive && video && (x < 1 / 3 || x > 2 / 3)) {
+                const forward = x > 2 / 3;
+                video.currentTime = forward
+                    ? Math.min(video.duration || Infinity, video.currentTime + 10)
+                    : Math.max(0, video.currentTime - 10);
+                setCurrentTime(video.currentTime);
+                flashGestureHint(forward ? 'fwd' : 'rwd', forward ? '+10s' : '-10s');
+                onTrackEvent?.('seekCount');
+                return;
+            }
+            toggleControlsPanel();
+        },
+    );
+
+    const handleScreenClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+        // Touch taps are handled in handleTouchEnd; skip the synthetic click that follows them.
+        if (!videoObjectUrl || Date.now() - lastTouchEndRef.current < 600) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        registerTap({ x: (e.clientX - rect.left) / rect.width, touch: false });
+    }, [videoObjectUrl, registerTap]);
 
     // ─── Touch gesture handlers (mobile) ───────────────────────────────────
     const handleTouchStart = useCallback((e: React.TouchEvent) => {
@@ -430,7 +487,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     const handleTouchEnd = useCallback((e: React.TouchEvent) => {
         const state = touchStateRef.current;
-        const video = videoRef.current;
         // Mark the moment a touch ended so the synthetic mouse-click that follows can be ignored
         lastTouchEndRef.current = Date.now();
 
@@ -446,72 +502,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         }
         if (state.moved) return; // a horizontal drag / scroll, not a tap
 
-        const now = Date.now();
         const tapX = e.changedTouches[0]?.clientX ?? state.startX;
         const rect = containerRef.current?.getBoundingClientRect();
         const width = rect?.width || window.innerWidth;
-        const relativeX = tapX - (rect?.left ?? 0);
-
-        const DOUBLE_TAP_MS = 300;
-        const isDoubleTap = now - lastTapRef.current.time < DOUBLE_TAP_MS;
-
-        if (isDoubleTap) {
-            // Cancel any pending single-tap action
-            if (singleTapTimeoutRef.current) {
-                window.clearTimeout(singleTapTimeoutRef.current);
-                singleTapTimeoutRef.current = null;
-            }
-            lastTapRef.current = { time: 0, x: 0 };
-
-            if (!video) return;
-            const third = width / 3;
-            if (relativeX < third) {
-                // Left third → rewind 10s
-                video.currentTime = Math.max(0, video.currentTime - 10);
-                setCurrentTime(video.currentTime);
-                flashGestureHint('rwd', '-10s');
-                onTrackEvent?.('seekCount');
-            } else if (relativeX > third * 2) {
-                // Right third → forward 10s
-                video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10);
-                setCurrentTime(video.currentTime);
-                flashGestureHint('fwd', '+10s');
-                onTrackEvent?.('seekCount');
-            } else {
-                // Center → play/pause
-                togglePlay();
-                onTrackEvent?.('playPauseCount');
-            }
-        } else {
-            // Defer single tap so a follow-up tap can upgrade it to a double tap
-            lastTapRef.current = { time: now, x: tapX };
-            if (singleTapTimeoutRef.current) window.clearTimeout(singleTapTimeoutRef.current);
-            singleTapTimeoutRef.current = window.setTimeout(() => {
-                singleTapTimeoutRef.current = null;
-                if (isImmersive) {
-                    // Immersive: single tap toggles the control overlay (and restarts the 5s auto-hide when revealed)
-                    setShowControls(prev => {
-                        const next = !prev;
-                        if (next && isPlaying) {
-                            if (controlsTimeoutRef.current) window.clearTimeout(controlsTimeoutRef.current);
-                            controlsTimeoutRef.current = window.setTimeout(() => setShowControls(false), 5000);
-                        }
-                        return next;
-                    });
-                } else {
-                    // Inline (portrait): single tap plays/pauses, like a simple embedded player
-                    togglePlay();
-                    onTrackEvent?.('playPauseCount');
-                }
-            }, DOUBLE_TAP_MS);
-        }
-    }, [isImmersive, isPlaying, videoRef, togglePlay, setCurrentTime, onTrackEvent, flashGestureHint, onVideoVolumeChange]);
+        registerTap({ x: (tapX - (rect?.left ?? 0)) / width, touch: true });
+    }, [onTrackEvent, onVideoVolumeChange, registerTap]);
 
     // Keyboard Shortcuts (Pro Workflow)
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             // Ignore when typing in inputs
-            if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
+            if ((e.target as HTMLElement).closest('input, textarea, select, button, [role="tab"], [contenteditable="true"], [role="dialog"]')) return;
 
             const video = videoRef.current;
             if (!video && !['Space', 'KeyK'].includes(e.code)) return;
@@ -734,51 +735,47 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         };
     }, [videoObjectUrl]); // Re-run when video changes
 
+    const seekBy = (delta: number) => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + delta));
+        setCurrentTime(video.currentTime);
+        onTrackEvent?.('seekCount');
+    };
+    const hudHidden = hudFloating && !showControls;
+
     return (
         <div
             ref={containerRef}
             data-tour="video-area"
-            className={`flex-1 flex flex-col relative bg-gray-100 dark:bg-black transition-all ${isFullscreen && !showControls ? 'cursor-none' : ''}`}
+            className={`cinema-player flex-1 min-h-0 flex flex-col relative bg-black ${hudFloating ? 'has-floating-hud' : ''} ${isFullscreen && !showControls ? 'cursor-none' : ''}`}
             onMouseMove={handleMouseMove}
+            onMouseLeave={handleMouseLeave}
         >
             <div
-                className={`flex-1 flex items-center justify-center relative overflow-hidden group ${isImmersive ? 'touch-none' : ''}`}
+                className={`cinema-screen flex-1 min-h-0 flex items-center justify-center relative overflow-hidden ${isImmersive ? 'touch-none' : 'touch-manipulation'} ${videoObjectUrl ? 'cursor-pointer' : ''}`}
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
                 onTouchEnd={handleTouchEnd}
+                onClick={handleScreenClick}
             >
                 {videoObjectUrl ? (
                     <video
                         ref={videoRef}
                         src={videoObjectUrl}
                         playsInline
-                        className={`w-full h-full shadow-2xl ${fillMode === 'cover' ? 'object-cover' : 'object-contain'}`}
+                        className={`absolute inset-0 w-full h-full ${fillMode === 'cover' ? 'object-cover' : 'object-contain'}`}
                         style={{ filter: brightness !== 1 ? `brightness(${brightness})` : undefined }}
                         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
                         onEnded={() => setIsPlaying(false)}
-                        onClick={(e) => {
-                            // Desktop click toggles play; ignore the synthetic click that follows a touch (handled by gestures)
-                            if (Date.now() - lastTouchEndRef.current < 600) return;
-                            e.stopPropagation();
-                            togglePlay();
-                            onTrackEvent?.('playPauseCount');
-                        }}
                     />
                 ) : (
-                    <div className="text-center text-gray-600">
-                        <Film size={64} className="mx-auto mb-4 opacity-20" />
-                        <h2 className="text-xl font-medium text-gray-500">{t.player.noVideoLoaded}</h2>
-                    </div>
+                    <EmptyStage onVideoUpload={onVideoUpload} onUrlLoaderOpen={onUrlLoaderOpen} />
                 )}
+                {/* Paused indicator — purely visual; the tap itself is handled by the screen. */}
                 {videoObjectUrl && !isPlaying && (
-                    <div
-                        className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer backdrop-blur-[2px] z-20"
-                        onClick={() => { if (Date.now() - lastTouchEndRef.current < 600) return; togglePlay(); onTrackEvent?.('playPauseCount'); }}
-                        onTouchEnd={(e) => { e.stopPropagation(); lastTouchEndRef.current = Date.now(); togglePlay(); onTrackEvent?.('playPauseCount'); }}
-                    >
-                        <div className="p-6 bg-white/10 rounded-full backdrop-blur-md border border-white/20 hover:scale-110 transition-transform">
-                            <Play size={48} fill="currentColor" className="text-white ml-1" />
-                        </div>
+                    <div className="hud-paused" aria-hidden="true">
+                        <span><Play size={34} fill="currentColor" strokeWidth={0} style={{ marginLeft: 4 }} /></span>
                     </div>
                 )}
 
@@ -788,182 +785,113 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     currentTime={currentTime}
                     offset={subtitleOffset}
                     style={subtitleStyle}
-                    liftForControls={isImmersive && showControls}
+                    liftForControls={hudFloating && showControls && !!videoObjectUrl}
                 />
 
                 {/* Touch gesture hint (volume / seek feedback) */}
                 {gestureHint && (
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-40">
-                        <div className="bg-black/70 text-white rounded-2xl px-5 py-3 flex items-center gap-2 backdrop-blur-sm">
+                        <div className="hud-toast">
                             {gestureHint.icon === 'vol' && <Volume2 size={22} />}
                             {gestureHint.icon === 'bright' && <Sun size={22} />}
                             {gestureHint.icon === 'fwd' && <RotateCcw size={22} className="-scale-x-100" />}
                             {gestureHint.icon === 'rwd' && <RotateCcw size={22} />}
-                            <span className="text-lg font-semibold tabular-nums">{gestureHint.value}</span>
+                            <span>{gestureHint.value}</span>
                         </div>
                     </div>
                 )}
             </div>
 
-            {/* Controls Bar — overlays the video in the immersive (fullscreen / mobile-landscape) layout
-                so the video fills the screen instead of being squeezed by the panel */}
+            {videoObjectUrl && hudFloating && <div className={`hud-scrim ${hudHidden ? 'is-hidden' : ''}`} aria-hidden="true" />}
+
+            {/* Transport — a floating glass panel over the picture, docked below it on narrow portrait screens */}
+            {videoObjectUrl && (
             <div
-                className={`
-                    p-4 flex flex-col justify-center gap-2 z-50 transition-all duration-300 ease-in-out
-                    ${isImmersive
-                        ? `absolute bottom-0 left-0 right-0 pt-12 bg-gradient-to-t from-black via-black/80 to-transparent ${!showControls ? 'opacity-0 translate-y-full pointer-events-none' : 'opacity-100 translate-y-0'}`
-                        : 'h-24 bg-gray-900 border-t border-gray-800 relative'
-                    }
-                `}
-                style={isImmersive ? { paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' } : undefined}
+                className={`player-hud ${hudFloating ? 'is-floating' : 'is-docked'} ${hudHidden ? 'is-hidden' : ''}`}
                 onMouseEnter={handleUserActivity}
                 onPointerDown={handleUserActivity}
+                aria-hidden={hudHidden || undefined}
             >
-                {/* Progress Bar with Preview */}
-                <div className="flex items-center gap-4">
-                    <span className="text-xs font-mono text-gray-400 w-12 text-right">{formatTime(currentTime)}</span>
-
-                    {/* Progress Bar Container with Hover Preview */}
-                    <div
-                        ref={progressBarRef}
-                        className="flex-1 relative group"
-                    >
-                        {/* Hover Preview Tooltip */}
+                {/* Timeline with hover preview */}
+                <div className="hud-timeline">
+                    <span className="hud-time">{formatTime(currentTime)}</span>
+                    <div ref={progressBarRef} className="hud-track">
                         {hoverTime !== null && (
-                            <div
-                                className="absolute bottom-6 transform -translate-x-1/2 pointer-events-none z-50"
-                                style={{ left: hoverPosition }}
-                            >
-                                <div className="bg-gray-800 border border-gray-700 rounded-lg shadow-xl overflow-hidden">
-                                    {previewImage ? (
-                                        <img
-                                            src={previewImage}
-                                            alt="Preview"
-                                            className="w-40 h-auto block"
-                                        />
-                                    ) : (
-                                        <div className="w-40 h-24 bg-gray-900 flex items-center justify-center">
-                                            <span className="text-xs text-gray-500">Loading...</span>
-                                        </div>
-                                    )}
-                                    <div className="px-2 py-1 text-center bg-gray-900">
-                                        <span className="text-xs font-mono text-white">{formatTime(hoverTime)}</span>
-                                    </div>
-                                </div>
+                            <div className="hud-preview" style={{ left: hoverPosition }}>
+                                {previewImage
+                                    ? <img src={previewImage} alt="" />
+                                    : <div className="hud-preview-empty" />}
+                                <span>{formatTime(hoverTime)}</span>
                             </div>
                         )}
 
-                        {/* Invisible hover area on top of input */}
+                        {/* Hover/click layer over the range: drives the preview and seeks on click */}
                         <div
-                            className="absolute inset-0 z-10 cursor-pointer"
+                            className="absolute inset-x-0 -inset-y-2 z-10 cursor-pointer"
                             onMouseMove={handleProgressHover}
                             onMouseLeave={handleProgressLeave}
                             onClick={(e) => {
-                                // Forward click to input for seeking
                                 const rect = e.currentTarget.getBoundingClientRect();
-                                const percentage = (e.clientX - rect.left) / rect.width;
-                                handleSeek(percentage * duration);
+                                handleSeek(((e.clientX - rect.left) / rect.width) * duration);
                             }}
                         />
 
-                        <input
-                            type="range"
+                        <HudRange
                             min={0}
-                            max={duration || 100}
+                            max={duration || 0}
+                            step="any"
                             value={currentTime}
+                            label={hud.position}
                             onChange={(e) => handleSeek(parseFloat(e.target.value))}
-                            className="w-full h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-primary-500 hover:accent-primary-400 transition-all pointer-events-none"
+                            className="hud-scrubber pointer-events-none"
+                            tabIndex={-1}
                         />
                     </div>
-
-                    <span className="text-xs font-mono text-gray-400 w-12">{formatTime(duration)}</span>
+                    <span className="hud-time is-end">{formatTime(duration)}</span>
                 </div>
-                <div className="flex items-center justify-between sm:justify-center px-2 sm:px-4">
-                    {/* Left side buttons - hidden on mobile, takes space for centering on desktop */}
-                    <div className="hidden sm:flex flex-1 justify-start">
-                        {/* Empty space for balance */}
-                    </div>
 
-                    {/* Center controls - Play/Pause and Skip */}
-                    <div className="flex items-center gap-3 sm:gap-6">
-                        <button
-                            onClick={() => { if (videoRef.current) { videoRef.current.currentTime -= 10; setCurrentTime(videoRef.current.currentTime); onTrackEvent?.('seekCount'); } }}
-                            className="text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors p-1.5 sm:p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg"
-                        >
-                            <RotateCcw size={18} className="sm:w-5 sm:h-5" /><span className="sr-only">-10s</span>
-                        </button>
-                        <button
-                            onClick={() => { togglePlay(); onTrackEvent?.('playPauseCount'); }}
-                            className="p-2 sm:p-3 bg-white text-black rounded-full hover:bg-gray-200 transition-transform hover:scale-105 active:scale-95"
-                        >
-                            {isPlaying ? <Pause size={20} className="sm:w-6 sm:h-6" fill="currentColor" /> : <Play size={20} className="sm:w-6 sm:h-6" fill="currentColor" />}
-                        </button>
-                        <button
-                            onClick={() => { if (videoRef.current) { videoRef.current.currentTime += 10; setCurrentTime(videoRef.current.currentTime); onTrackEvent?.('seekCount'); } }}
-                            className="text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors p-1.5 sm:p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg"
-                        >
-                            <RotateCcw size={18} className="sm:w-5 sm:h-5 -scale-x-100" /><span className="sr-only">+10s</span>
-                        </button>
-                    </div>
-
-                    {/* Right side buttons - Volume, Fill, PiP, Fullscreen, Detach */}
-                    <div className="flex items-center sm:flex-1 justify-end gap-1.5 sm:gap-3">
-                        <div className="flex items-center gap-2 group relative">
-                            <Volume2 size={18} className="sm:w-5 sm:h-5 text-gray-600 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-white transition-colors" />
-                            <input
-                                type="range"
-                                min="0"
-                                max="1"
-                                step="0.05"
+                <div className="hud-row">
+                    <div className="hud-group">
+                        <div className="hud-volume">
+                            <HudButton label={videoMuted ? hud.unmute : hud.mute} onClick={() => onVideoMutedChange(!videoMuted)}>
+                                {videoMuted || videoVolume === 0 ? <VolumeX size={20} strokeWidth={1.75} /> : <Volume2 size={20} strokeWidth={1.75} />}
+                            </HudButton>
+                            <HudRange
+                                min={0}
+                                max={1}
+                                step={0.05}
                                 value={videoMuted ? 0 : videoVolume}
-                                aria-label="Video volume"
+                                label={hud.volume}
                                 onChange={(e) => { onVideoVolumeChange(parseFloat(e.target.value)); onTrackEvent?.('volumeAdjustments'); }}
-                                className="w-10 sm:w-20 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-lg appearance-none cursor-pointer accent-primary-500"
+                                className="hud-volume-range"
                             />
                         </div>
+                    </div>
 
-                        {/* Fill / Fit Mode Toggle — fixes letterboxing on ultra-wide phones */}
-                        <button
-                            onClick={() => setFillMode(m => (m === 'cover' ? 'contain' : 'cover'))}
-                            className="text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors p-1.5 sm:p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg"
-                            title={fillMode === 'cover' ? 'Fit to screen (show full frame)' : 'Fill screen (crop edges)'}
-                            aria-label={fillMode === 'cover' ? 'Fit video to screen' : 'Fill screen with video'}
-                        >
-                            {fillMode === 'cover' ? <Shrink size={18} className="sm:w-5 sm:h-5 text-primary-400" /> : <Expand size={18} className="sm:w-5 sm:h-5" />}
-                        </button>
+                    <div className="hud-group hud-group-center">
+                        <SkipButton direction="back" label={hud.back} onClick={() => seekBy(-10)} />
+                        <PlayButton isPlaying={isPlaying} label={isPlaying ? t.player.pause : t.player.play} onClick={() => { togglePlay(); onTrackEvent?.('playPauseCount'); }} />
+                        <SkipButton direction="forward" label={hud.forward} onClick={() => seekBy(10)} />
+                    </div>
 
-                        {/* Picture-in-Picture (native browser PiP) */}
-                        <button
-                            onClick={togglePiP}
-                            className="hidden sm:inline-flex text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors p-1.5 sm:p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg"
-                            title="Picture-in-Picture"
-                            aria-label="Toggle Picture-in-Picture"
-                        >
-                            <PictureInPicture2 size={18} className={`sm:w-5 sm:h-5 ${isPiPActive ? 'text-primary-400' : ''}`} />
-                        </button>
-
-                        {/* Fullscreen Toggle (locks landscape on mobile) */}
-                        <button
-                            onClick={() => { toggleFullscreen(); onTrackEvent?.('fullscreenToggles'); }}
-                            className="text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors p-1.5 sm:p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg"
-                            title={isFullscreen ? t.player.exitFullscreen : t.player.fullscreen}
-                            aria-label={isFullscreen ? t.player.exitFullscreen : t.player.fullscreen}
-                        >
-                            {isFullscreen ? <Minimize size={18} className="sm:w-5 sm:h-5" /> : <Maximize size={18} className="sm:w-5 sm:h-5" />}
-                        </button>
-
-                        {/* Detach / Separate Window (desktop only — popups aren't useful on mobile) */}
-                        <button
-                            onClick={() => { openDetachedWindow(); onTrackEvent?.('detachOpened'); }}
-                            className="hidden sm:inline-flex text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors p-1.5 sm:p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg"
-                            title={t.player.detach}
-                            aria-label={t.player.detach}
-                        >
-                            <Film size={18} className="sm:w-5 sm:h-5" />
-                        </button>
+                    <div className="hud-group hud-group-end">
+                        {/* Fill / Fit — fixes letterboxing on ultra-wide phones */}
+                        <HudButton label={fillMode === 'cover' ? hud.fit : hud.fill} active={fillMode === 'cover'} onClick={() => setFillMode(m => (m === 'cover' ? 'contain' : 'cover'))}>
+                            {fillMode === 'cover' ? <Shrink size={19} strokeWidth={1.75} /> : <Expand size={19} strokeWidth={1.75} />}
+                        </HudButton>
+                        <HudButton label={hud.pip} active={isPiPActive} onClick={togglePiP} className="hud-desktop-only">
+                            <PictureInPicture2 size={19} strokeWidth={1.75} />
+                        </HudButton>
+                        <HudButton label={t.player.detach} onClick={() => { openDetachedWindow(); onTrackEvent?.('detachOpened'); }} className="hud-desktop-only">
+                            <Film size={19} strokeWidth={1.75} />
+                        </HudButton>
+                        <HudButton label={isFullscreen ? t.player.exitFullscreen : t.player.fullscreen} onClick={() => { toggleFullscreen(); onTrackEvent?.('fullscreenToggles'); }}>
+                            {isFullscreen ? <Minimize size={19} strokeWidth={1.75} /> : <Maximize size={19} strokeWidth={1.75} />}
+                        </HudButton>
                     </div>
                 </div>
             </div>
+            )}
 
             {/* Hidden Preview Video for Thumbnail Extraction */}
             {videoObjectUrl && (

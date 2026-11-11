@@ -27,14 +27,15 @@ import { useAnalytics } from './hooks/useAnalytics';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useToast } from './components/Toast';
 import { Logo } from './components/Logo';
-import { InfoButton } from './components/HelpPanel';
-import { Sun, Moon, BarChart3, ShieldAlert, Captions } from 'lucide-react';
+import { useWorkspaceCopy } from './i18n/workspace';
+import { Sun, Moon, BarChart3, ShieldAlert, Captions, CircleHelp, Monitor, Headphones } from 'lucide-react';
 import { useI18n } from './context/I18nContext';
 import { SubtitleStyle } from './types';
 
 
 function App() {
   const { t } = useI18n();
+  const copy = useWorkspaceCopy();
   const {
     videoFile,
     videoObjectUrl,
@@ -443,7 +444,7 @@ function App() {
 
   return (
     <div
-      className={`flex flex-col lg:flex-row-reverse h-dvh lg:h-screen bg-gray-950 text-gray-100 font-sans relative transition-all lg:overflow-hidden overflow-y-auto overflow-x-hidden ${isDragging ? 'ring-4 ring-inset ring-primary-500' : ''}`}
+      className={`app-shell ${isDragging ? 'ring-4 ring-inset ring-primary-500' : ''}`}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -471,37 +472,26 @@ function App() {
         </div>
       )}
 
-      {/* Mobile Header - Visible only on mobile */}
-      <div className="lg:hidden p-4 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Logo size={32} className="drop-shadow-[0_0_10px_rgba(var(--color-primary-500),0.5)]" />
-          <h1 className="text-xl font-extrabold tracking-tight text-gray-900 dark:text-white">SynCinema</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={openSubtitleStudio}
-            className="p-2 rounded-lg bg-gradient-to-br from-primary-500/20 to-secondary-500/20 border border-primary-500/30 text-primary-400 hover:text-primary-300 transition-colors"
-            title={t.subtitleStudio?.title ?? 'Subtitle Studio'}
-          >
-            <Captions size={18} />
-          </button>
-          <button
-            onClick={openStatistics}
-            className="p-2 rounded-lg bg-gradient-to-br from-primary-500/20 to-secondary-500/20 border border-primary-500/30 text-primary-400 hover:text-primary-300 transition-colors"
-            title="Statistics"
-          >
-            <BarChart3 size={18} />
-          </button>
-          <InfoButton onClick={openHelp} />
-          <button
-            onClick={toggleTheme}
-            className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-          >
-            {theme === 'dark' ? <Sun size={18} className="text-yellow-400" /> : <Moon size={18} className="text-primary-600" />}
+      <header className="workspace-header">
+        <div className="workspace-brand"><Logo size={38} /><h1>SynCinema<span>STUDIO</span></h1></div>
+        <div className="header-caption">{t.app.subtitle}</div>
+        <div className="workspace-tools">
+          <button className="studio-button header-studio" aria-label={t.subtitleStudio?.title ?? "Subtitle Studio"} onClick={openSubtitleStudio}><Captions size={16} /><span>{t.subtitleStudio?.title ?? 'Subtitle Studio'}</span></button>
+          <span className="toolbar-divider" />
+          <button className="icon-button" onClick={openStatistics} title={t.statistics?.title ?? 'Statistics'} aria-label={t.statistics?.title ?? 'Statistics'}><BarChart3 size={18} /></button>
+          <button className="icon-button" onClick={openHelp} title={t.help.title} aria-label={t.help.title}><CircleHelp size={18} /></button>
+          <button className="icon-button" onClick={toggleTheme} title={theme === 'dark' ? t.sidebar.switchToLight : t.sidebar.switchToDark} aria-label={theme === 'dark' ? t.sidebar.switchToLight : t.sidebar.switchToDark}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
         </div>
-      </div>
-
+      </header>
+      <div className="workspace-body">
+      <main className="cinema-workspace">
+        <div className="preview-heading">
+          <div className="preview-name"><Monitor size={16} /><span>{videoFile?.name || (youtubeVideoId ? 'YouTube' : copy.preview)}</span></div>
+          <span className={`session-status ${isPlaying ? 'is-playing' : ''}`}><i />{isPlaying ? copy.playing : videoFile || youtubeVideoId ? copy.paused : copy.ready}</span>
+        </div>
+        <div className="player-frame" data-has-media={Boolean(videoFile || youtubeVideoId)}>
       {/* Video Player - Show YouTube or regular player based on source */}
       {youtubeVideoId ? (
         <YouTubePlayer
@@ -517,6 +507,8 @@ function App() {
         />
       ) : (
         <VideoPlayer
+          onVideoUpload={handleVideoUpload}
+          onUrlLoaderOpen={openUrlLoader}
           videoFile={videoFile}
           videoObjectUrl={videoObjectUrl}
           isPlaying={isPlaying}
@@ -540,6 +532,14 @@ function App() {
         />
       )}
 
+        </div>
+        <div className="session-strip">
+          <div><Monitor size={15} /><span>{copy.source}</span><strong>{youtubeVideoId ? 'YouTube' : videoFile ? (videoObjectUrl?.startsWith('blob:') ? copy.localVideo : copy.media) : '—'}</strong></div>
+          <div><Headphones size={15} /><span>{copy.outputs}</span><strong>{audioTracks.length.toString().padStart(2, '0')}</strong></div>
+          <div><Captions size={15} /><span>{copy.captions}</span><strong>{subtitleCues.length ? copy.loaded : copy.none}</strong></div>
+        </div>
+        <div className="workspace-bottom"><span>{copy.footer}</span><button onClick={openHelp}><kbd>?</kbd>{copy.shortcuts}</button></div>
+      </main>
       {/* Sidebar - Controls */}
       <Sidebar
         videoFile={videoFile}
@@ -588,6 +588,8 @@ function App() {
         onTrackEvent={trackEvent as (event: string) => void}
         onShareSync={handleShareSync}
       />
+
+      </div>
 
       {/* Help Panel - at App level to overlay everything */}
       <HelpPanel
