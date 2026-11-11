@@ -21,6 +21,9 @@ export const useTheme = () => {
 
     useEffect(() => {
         const root = document.documentElement;
+        // Switch all surfaces atomically; hover transitions must not leave a
+        // mixture of appearances while a background tab throttles animations.
+        root.classList.add('theme-changing');
 
         if (theme === 'light') {
             root.classList.add('light');
@@ -31,6 +34,15 @@ export const useTheme = () => {
         }
 
         localStorage.setItem('synCinema_theme', theme);
+        let secondFrame = 0;
+        const firstFrame = requestAnimationFrame(() => {
+            secondFrame = requestAnimationFrame(() => root.classList.remove('theme-changing'));
+        });
+        return () => {
+            cancelAnimationFrame(firstFrame);
+            cancelAnimationFrame(secondFrame);
+            root.classList.remove('theme-changing');
+        };
     }, [theme]);
 
     useEffect(() => {
