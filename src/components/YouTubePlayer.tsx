@@ -23,6 +23,7 @@ import {
     resolveBoostFactor,
     sortQualitiesDesc,
 } from '../utils/youtubeQuality';
+import { suppressNativeCaptions } from '../utils/youtubeCaptions';
 import { SubtitleStyle } from '../types';
 import { SubtitleOverlay } from './SubtitleOverlay';
 
@@ -276,6 +277,10 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                     fs: 0,
                     playsinline: 1,
                     origin: window.location.origin,
+                    // YouTube's own captions would stack under ours, and with
+                    // controls hidden nobody could turn them off.
+                    cc_load_policy: 0,
+                    iv_load_policy: 3,
                     // Legacy hint. Modern players usually ignore it, but it costs nothing
                     // and still nudges the ones that don't.
                     vq: 'hd2160'
@@ -284,6 +289,7 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                     onReady: (event) => {
                         if (!mounted) return;
                         setIsReady(true);
+                        suppressNativeCaptions(event.target);
                         const dur = event.target.getDuration();
                         setDuration(dur);
                         onDurationChange(dur);
@@ -306,6 +312,9 @@ export const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
                         if (state === window.YT.PlayerState.PLAYING) {
                             onPlayingChange(true);
                             startTimeUpdate();
+                            // The captions module only loads once playback starts,
+                            // and can come back after a seek.
+                            suppressNativeCaptions(event.target);
                             // The level list is empty until playback actually begins.
                             syncQuality();
                         } else if (state === window.YT.PlayerState.PAUSED) {

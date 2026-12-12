@@ -25,6 +25,10 @@ declare namespace YT {
         setPlaybackQualityRange?(minQuality: string, maxQuality: string): void;
         getIframe(): HTMLIFrameElement;
         destroy(): void;
+        /** Undocumented; used to keep YouTube's own captions off. */
+        unloadModule?(module: string): void;
+        /** Undocumented; used to keep YouTube's own captions off. */
+        setOption?(module: string, option: string, value: unknown): void;
     }
 
     interface PlayerEvent {
@@ -51,6 +55,10 @@ declare namespace YT {
             fs?: 0 | 1;
             playsinline?: 0 | 1;
             origin?: string;
+            /** 0 asks YouTube not to force its captions on. Not enough on its own. */
+            cc_load_policy?: 0 | 1;
+            /** 3 hides video annotations. */
+            iv_load_policy?: 1 | 3;
             /** Legacy quality hint. Modern players usually ignore it; harmless to send. */
             vq?: string;
         };
